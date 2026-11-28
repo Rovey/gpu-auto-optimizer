@@ -1,7 +1,7 @@
 # Handover
 
 Everything a developer or coding agent needs to continue this project on another computer, without the
-previous machine, its local files or any conversation history. State as of **2026-11-22**, after the v0.4.11 release.
+previous machine, its local files or any conversation history. State as of **2026-11-28**, after the v0.4.12 release.
 
 Read with: [README](../README.md) (the product), [AGENTS.md](../AGENTS.md) (rules for agents),
 [development.md](development.md) (code layout, design decisions, releases),
@@ -121,23 +121,24 @@ AGENTS.md lists the targeted tests that take minutes instead of a 40-minute run.
   card: Windows Terminal draws with the GPU and can stop updating during a run (#91). Every run
   is also written to `%ProgramData%\GpuAutoOptimizer\run.log`.
 
-## 2. Current project state (2026-11-22)
+## 2. Current project state (2026-11-28)
 
-- **Latest release:** `v0.4.11`, published 2026-11-22: the annotated tag on `9dde3dc` "Release 0.4.11
-  (#100)". Version in `src/core/version.hpp`: `0.4.11`. The executables are unsigned; the release has the
+- **Latest release:** `v0.4.12`, published 2026-11-28: the annotated tag on `10e4730` "Release 0.4.12
+  (#106)". Version in `src/core/version.hpp`: `0.4.12`. The executables are unsigned; the release has the
   zip, its `.sha256` and a build provenance attestation.
-- **Previous release:** `v0.4.10`, published 2026-11-21, the tag on the merge commit `7124045`.
+- **Previous releases:** `v0.4.11`, published 2026-11-22, the tag on `9dde3dc`; `v0.4.10`, published 2026-11-21, the
+  tag on the merge commit `7124045`.
 - **Pre-releases of 0.4.10:** `v0.4.10-rc1`, `-rc2` and `-rc3` stay published with their tags.
 - **Releases** are built by `.github/workflows/release.yml` from a `v*` tag that matches `version.hpp`,
   into a **draft** release; publishing is manual. A release branch with commits that the docs cite by hash
   is merged with a **merge commit**, as #95 was.
-- **`main` after the release:** `git log --oneline v0.4.11..origin/main` lists what is not in a release yet.
+- **`main` after the release:** `git log --oneline v0.4.12..origin/main` lists what is not in a release yet.
 - **`tools/window-shot.ps1`** (section 1.3) now says so when the program ends at once, as it does in a
   session without a desktop, instead of waiting for a window.
 
-### 2.1 What v0.4.10 and v0.4.11 did not show on hardware
+### 2.1 What v0.4.10 to v0.4.12 did not show on hardware
 
-The checks are recorded in [hardware-checks.md](hardware-checks.md) (110 to 117 for v0.4.10; 118 and 119 for v0.4.11).
+The checks are recorded in [hardware-checks.md](hardware-checks.md) (110 to 117 for v0.4.10; 118 and 119 for v0.4.11; 120 to 122 for v0.4.12).
 Covered by unit tests and not seen on a real card:
 
 - the "GPU could not be reached" advice, the skipped put-back after a stop on such a card, and the crash
@@ -150,6 +151,12 @@ Covered by unit tests and not seen on a real card:
 Also not seen for v0.4.11: the real FanControl holding the fans (check 119 used a harmless program with its
 name), the wording for a card too hot at stock with another fan program, and a run or a GPU write with the
 release zip itself (it was started on the test PC with `--version` and `--status` only).
+
+Not seen for v0.4.12: #102 and #103 on an RTX card (checks 120 and 121 ran on a GTX 1060); a fan call that
+fails by itself with the #103 fix (check 121 injected the failure); a result kept after a driver reset; the
+reconnecting step in profiles other than Undervolt (unit tests only); **Not kept** under the normal rule (check
+120 used a test build that rejects every result); and the update from 0.4.11 through the window's button and
+into Program Files (check 122 updated a test folder with `gao --update`, the same install code).
 
 #84 stays open for its last criterion: tolerances backed by the scatter of a hot card, which needs a card
 whose stock measurement completes hot (check 112 could not). Builds from before `97d9bf2` (`0.4.10-rc1`,
