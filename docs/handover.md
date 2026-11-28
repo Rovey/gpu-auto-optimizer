@@ -16,7 +16,7 @@ Read with: [README](../README.md) (the product), [AGENTS.md](../AGENTS.md) (rule
 |---|---|---|
 | Windows 10 or 11, x64 | Windows 11 | everything: the app is Windows-only |
 | Visual Studio 2026 (Community is enough) with **Desktop development with C++** and **C++ CMake tools for Windows** | MSVC 14.50, bundled CMake 4.2.3 | building; `CMakePresets.json` needs CMake ≥ 4.2 and the `Visual Studio 18 2026` generator |
-| Git | any recent | cloning; keep the default `core.autocrlf=true` on Windows (see 1.5) |
+| Git | any recent | cloning; keep the default `core.autocrlf=true` on Windows |
 | GitHub CLI `gh` | any recent | optional: issues, PRs, releases |
 | An NVIDIA GPU with its driver | reference card: RTX 4070 | only hardware checks; see 1.4 |
 | Windows optional feature **Graphics Tools** (`dxcap.exe`) | — | only the forced driver-reset checks |
@@ -90,9 +90,6 @@ AGENTS.md lists the targeted tests that take minutes instead of a 40-minute run.
 
 - **Elevation.** Commands that write to the GPU need an elevated shell; the window asks through UAC.
   The demo and the pictures must run *not* elevated.
-- **Line endings.** With `core.autocrlf=true`, a checkout has CRLF in the SVGs while the generator writes
-  LF. Compare with `git diff --no-index --ignore-cr-at-eol <a> <b>`, or clone with
-  `git -c core.autocrlf=false clone ...` for a byte comparison.
 - **Script policy.** `Set-ExecutionPolicy -Scope Process Bypass` before the scripts in `tools/`.
 - **Local folders.** `build/`, `build-asan/` and `out/` are ignored; `out/` is the place for logs,
   pictures, test packages and extra worktrees.
