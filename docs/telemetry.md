@@ -59,6 +59,8 @@ The switch in the window, on the About page, off by default:
 > error codes. Linked to a random ID, not to your name.
 > **Never sent:** your name, the PC's name, the card's serial number or UUID, your files, program names, or logs.
 
+The switch links to the privacy text, which includes the hosting provider's IP logging (section 8).
+
 ## 3. Run lifecycle
 
 ```text
@@ -359,10 +361,29 @@ The data is **pseudonymous, not anonymous**.
 **Never sent or stored:** user or computer name, card UUID, serial number or PCI bus ID, program names, file paths, any
 free text from a run, exception text, logs, IP addresses in application tables.
 
-**IP addresses are processed by the provider.** The application does not read or store them, but a request reaches
-Supabase's network. Its documentation lists the client IP (`cf_connecting_ip`) in API gateway logs, kept 1 day on Free and
-7 days on Pro. Whether Edge Function invocation logs hold it was not established. The privacy policy must not say that no
-IP address is processed.
+**IP addresses are recorded by the hosting provider, not by the application.**
+
+- **Supabase records them.** Supabase hosts the backend in region `eu-central-1` (Frankfurt). For every request it records
+  the client's IP address and request metadata in its own technical logs. The application cannot switch this off.
+  Verified on the development project on 2026-11-28: every Edge Function invocation log holds the client IP in
+  `request.headers.cf_connecting_ip` and `request.headers.x_real_ip`, and the API gateway log holds it in
+  `cf_connecting_ip`.
+- **The application does not.** No table has a column for an IP address, so it never reaches the telemetry database. The
+  functions read only the `content-length` and `content-type` headers, and log only four fixed error lines, never a
+  header, an ID or a body.
+- **Retention.** According to Supabase's documentation these logs are kept **1 day on the Free plan and 7 days on Pro**.
+  This was not measured. The production plan is not chosen yet (section 10), so the privacy text names the term of the
+  plan production runs on.
+- **Supabase acts as processor** under its Data Processing Addendum. The controller is still to be named, and the DPA to
+  be reviewed (section 12).
+
+Draft paragraph for the privacy text, to complete once the controller and the plan are known:
+
+> When you share diagnostic data, the app sends it to our hosting provider, Supabase, in its Frankfurt region
+> (`eu-central-1`). Supabase processes the data on our behalf, as a processor. Like most hosting providers, Supabase
+> automatically records the IP address of every request, with technical details of that request, in its own logs. The
+> app cannot switch this off. Supabase keeps these logs for [1 day on the Free plan | 7 days on the Pro plan]. Your IP
+> address is not stored in the diagnostic database, and the app does not log it.
 
 ## 9. Validation
 
@@ -470,8 +491,8 @@ select pg_size_pretty(pg_total_relation_size('public.telemetry_runs'));
 | Privacy policy and consent wording | A draft of the switch is in section 2. No policy exists. It must name the controller, Supabase as processor, the legal basis (consent is the intended one), withdrawal, retention, deletion, and what the provider's logs hold | **Owner** |
 | Supabase DPA | A DPA is published. It allows processing wherever Supabase or its subprocessors have facilities, so a Frankfurt region alone does not keep all processing in the EU | Provider docs. **Owner** reviews it |
 | Subprocessors | The list of 2026-10-12 includes AWS, Google, Cloudflare, Vercel, Sentry, OpenAI and HubSpot, mostly in the US. Which of them touch this data is not established | Provider docs. **Confirm** |
-| API gateway IP logging | The client IP (`cf_connecting_ip`) is in API gateway logs. API and database logs are kept 1 day on Free, 7 on Pro, 28 on Team, 90 on Enterprise | Provider docs |
-| Edge Function logs | Whether invocation logs hold the client IP is not stated | **Confirm** |
+| API gateway IP logging | The client IP (`cf_connecting_ip`) is in API gateway logs. Supabase documents log retention as 1 day on Free, 7 on Pro, 28 on Team, 90 on Enterprise | Verified on the development project, 2026-11-28. Retention: provider docs, not measured |
+| Edge Function logs | Every invocation log holds the client IP (`cf_connecting_ip`, `x_real_ip`). The application cannot switch this off. Our own function output holds no IP | Verified on the development project, 2026-11-28. Named in the privacy text (section 8) |
 | Database backups | Daily backups on Pro (7 days), Team (14) and Enterprise (up to 30). None listed for Free. How long a deleted row stays in a backup is not stated. A backup taken before a deletion presumably holds the row until it expires | Provider docs. **Confirm** |
 | Retention job | Implemented, and ran on the local stack. Its real execution on a hosted project is not shown | **Confirm** on a development project |
 | Deletion | Tested locally. Backups and provider logs are outside it | **Confirm** on a development project |
