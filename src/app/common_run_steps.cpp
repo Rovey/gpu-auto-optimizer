@@ -67,7 +67,7 @@ std::string several_gpus_refusal() {
 }
 
 // The file names of the programs that run now; none when they cannot be had.
-static std::vector<std::string> running_programs() {
+std::vector<std::string> running_programs() {
     std::vector<std::string> running;
     const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return running;
@@ -172,7 +172,11 @@ StockOutcome measure_stock(const OptimizeHooks& hooks, const std::optional<FanCu
     }
     if (unlogged) log(trace_line(unlogged->first, unlogged->second));   // how it ended, when that fell between two lines
     log(stock_line(out.result));
-    out.on_curve = fans && gpu.set_fan_pct && fans->state().mode != FanMode::Failed && fans->state().mode != FanMode::Foreign;
+    out.on_curve = fans && fans_drove(gpu, *fans);
+    // Said when it was so, not only on the way to a limit: the result is
+    // compared with this measurement (F-T4-3).
+    if (fans && fans->stepped_aside())
+        log("  the fans were another program's during this measurement, not the run's curve");
     out.error = stock_refusal(out.result);
     if (!out.error.empty() || out.result.verdict != Verdict::TooHot) return out;
     // The card reached the limit with the fans it had. What was measured
@@ -180,8 +184,7 @@ StockOutcome measure_stock(const OptimizeHooks& hooks, const std::optional<FanCu
     // on, with the fans on a curve from here. On the run's own curve it is
     // only the ceiling's measurement (run_undervolt). The fans of another
     // program are neither the driver's nor taken over by a curve (#90).
-    const bool other_fans = !out.on_curve && ((fans && fans->state().mode == FanMode::Foreign) ||
-                                              !fan_tool_warning(running_programs()).empty());
+    const bool other_fans = !out.on_curve && ((fans && fans->stepped_aside()) || fan_tool_running());
     log("  the card reached " + std::to_string(out.result.peak_temp_c) + " C at stock " +
         (out.on_curve ? "with the fans on the run's curve" : other_fans ? "with another fan program running" : "with the driver's own fan control") +
         " (fans at " + reading(out.result.end_fan_pct, " %") + "): the measurement stopped there, after " +
@@ -203,10 +206,17 @@ Telemetry read_with_fans(const GpuControl& gpu, FanDriver& fans, const OptimizeH
     const FanMode before = fans.state().mode;
     const FanState now = fans.tick(t.temp_c, t.power_w, std::chrono::steady_clock::now(), t.power_limit_w);
     if (now.mode != before && now.mode == FanMode::Failed && hooks.log) hooks.log("fans: a write did not verify; the driver has them again");
-    if (now.mode != before && now.mode == FanMode::Foreign && hooks.log) hooks.log("fans: another program set them; leaving them alone");
+    if (now.mode != before && now.mode == FanMode::Foreign && hooks.log) hooks.log(kFansForeignLine);
     if (before == FanMode::Failed && now.mode == FanMode::Curve && hooks.log) hooks.log("fans: back on the run's curve after the reconnect");
+    if (before == FanMode::Foreign && now.mode != FanMode::Foreign && hooks.log) hooks.log(kFansHandedBackLine);
     return t;
 }
+
+bool fans_drove(const GpuControl& gpu, const FanDriver& fans) {
+    return gpu.set_fan_pct && fans.state().mode != FanMode::Failed && fans.state().mode != FanMode::Foreign && !fans.stepped_aside();
+}
+
+bool fan_tool_running() { return !fan_tool_warning(running_programs()).empty(); }
 
 std::vector<BusyProgram> busy_now() { return busy_programs(gpu_use(kBusyLookS)); }
 

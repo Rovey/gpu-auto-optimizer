@@ -211,7 +211,7 @@ OptimizeOutcome run_optimize(Preset preset, const OptimizeHooks& hooks, const st
     cfg.profile->against_stock = against_stock(out.stock, out.result.soak);
     cfg.fan_curve.reset();   // a new tune starts from its own curve
     // Only a curve that actually drove the fans counts as tested.
-    if (gpu.set_fan_pct && fans.state().mode != FanMode::Failed && fans.state().mode != FanMode::Foreign) {
+    if (fans_drove(gpu, fans)) {
         cfg.profile->fan_curve = curve;   // what the run was tested with
         cfg.fan_control = true;
         if (fans.state().min_pct > fan_min_for(cfg, gpu_id, gpu.fan_min_pct)) {   // learned during the run
@@ -256,7 +256,10 @@ UndervoltOutcome run_undervolt(const OptimizeHooks& hooks, bool on_saved_tune, c
     std::optional<StockOutcome> before;         // and the result is compared with this one
     int stock_ceiling = obj.max_temp_c;         // the ceiling stock gave, which the second measurement ran with
     if (!on_saved_tune) {
-        log("the card at stock, five minutes, with the fans on the run's curve");
+        // Not "on the run's curve" while FanControl may hold them (F-T4-3):
+        // measure_stock says afterwards who had them.
+        log(fan_tool_running() ? "the card at stock, five minutes; FanControl is running and may keep the fans"
+                               : "the card at stock, five minutes, with the fans on the run's curve");
         StockOutcome measured = measure_stock(hooks, shifted_curve(own_curve, obj.max_temp_c - drawn_against), obj.max_temp_c);
         if (!measured.error.empty()) return fail(measured.error);
         stock_run = measured.result;
@@ -375,7 +378,7 @@ UndervoltOutcome run_undervolt(const OptimizeHooks& hooks, bool on_saved_tune, c
     out.ran = true;
     if (!out.result.ok) return out;
     // Only a curve that actually drove the fans counts as tested.
-    const bool curve_drove = gpu.set_fan_pct && fans.state().mode != FanMode::Failed && fans.state().mode != FanMode::Foreign;
+    const bool curve_drove = fans_drove(gpu, fans);
 
     // The Undervolt profile keeps its result only when it shows a benefit
     // against stock, measured fairly (core/undervolt.hpp: judge_against_stock).
@@ -395,6 +398,7 @@ UndervoltOutcome run_undervolt(const OptimizeHooks& hooks, bool on_saved_tune, c
             " s of each");
         out.before = before->result;
         out.after = out.result.after;
+        out.fans_on_curve = before->on_curve && curve_drove;
     }
 
     const std::string driver = hw.DriverVersion(), gpu_id = hw.GpuUuid();

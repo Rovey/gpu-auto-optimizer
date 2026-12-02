@@ -227,6 +227,20 @@ std::string other_tool_refusal(const std::vector<std::string>& running);
 // numbers depend on its curve, and a run sees that only once it looks at the
 // fans (#90).
 std::string fan_tool_warning(const std::vector<std::string>& running);
+// The run's log lines when another program sets the fans, and when it hands
+// them back to the driver (the run's curve then has them again).
+inline constexpr const char* kFansForeignLine = "fans: another program set them; leaving them alone";
+inline constexpr const char* kFansHandedBackLine = "fans: another program handed them back; the run's curve has them again";
+// What a run's log says about the fans so far, for the window (F-T4-1, F-T4-2).
+struct RunFans {
+    bool tool_running = false;   // the run started with FanControl running (fan_tool_warning)
+    bool other_holds = false;    // another program holds them now: the last word on it was kFansForeignLine
+};
+RunFans run_fans(const std::vector<std::string>& log);
+// The `fans:` value of `gao --status`, given the programs that run: who most
+// likely set a manual speed, since the card itself does not say. The app's
+// window/tray copy runs as GpuAutoOptimizer.exe.
+std::string fan_status_text(const FanReading& fan, const std::vector<std::string>& running);
 // What follows the tool's name in that refusal.
 inline constexpr const char* kOtherToolRefusalTail =
     " is running. Close it, also its icon in the notification area, and start again: a run cannot share the card with a "

@@ -41,6 +41,12 @@ struct StockOutcome {
     int temp_target_c = 0;   // the card's own temperature target (GpuControl), 0 or less when it reports none
 };
 
+// The curve drove the fans for the whole of what `fans` measured: they could
+// be set, no write failed, and no other program held them at any point.
+bool fans_drove(const GpuControl& gpu, const FanDriver& fans);
+// FanControl runs now (fan_tool_warning).
+bool fan_tool_running();
+
 // The card's clock grid from its V/F curve; kDefaultGridKhz when it cannot be read.
 int grid_khz_of(const GpuControl& gpu);
 
