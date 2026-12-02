@@ -1156,6 +1156,8 @@ void on_telemetry() {
                    true, true);
         if (g.ui.fan_state.mode != before && g.ui.fan_state.mode == gao::FanMode::Foreign)
             notify("Another program (Afterburner, NVIDIA App...) set the fan speed. Leaving the fans alone.");
+        if (before == gao::FanMode::Foreign && g.ui.fan_state.mode != gao::FanMode::Foreign)
+            note("The other program handed the fans back to the driver: the app's curve has them again.");
     }
     if (g.gpu.read_applied) g.ui.applied = g.gpu.read_applied();
     // What a run of ours is doing to the curve, for its picture on the run
@@ -1176,9 +1178,12 @@ void on_telemetry() {
     // run says whether it is measuring them.
     g.ui.run_active = running;
     g.ui.run_tunes_fans = false;
+    g.ui.run_fans_other = false;
     g.ui.fan_manual.reset();
     if (running) {
-        g.ui.run_tunes_fans = gao::is_fan_tune_measurement(g.worker->snapshot().measuring);
+        const auto snap = g.worker->snapshot();
+        g.ui.run_tunes_fans = gao::is_fan_tune_measurement(snap.measuring);
+        g.ui.run_fans_other = gao::run_fans(snap.log).other_holds;
         if (g.gpu.read_fan)
             if (const auto fan = g.gpu.read_fan()) g.ui.fan_manual = fan->manual;
     }

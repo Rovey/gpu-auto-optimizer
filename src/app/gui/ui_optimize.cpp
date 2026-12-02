@@ -1,5 +1,6 @@
 #include "app/gui/ui_widgets.hpp"
 #include "core/objectives.hpp"
+#include "core/search.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -282,6 +283,19 @@ void run_screen(UiState& s, const OptimizeWorker::Snapshot& run, const UiActions
                                   "the PC off, the run recovers by itself. Abort stops the run and puts the card back to stock, "
                                   "or to your saved tune if it was on before.");
     ImGui::Spacing();
+    // Who has the fans, when it is not the run (F-T4-1): the log says it, the
+    // page did not.
+    if (run.running) {
+        if (const RunFans fans = run_fans(run.log); fans.other_holds) {
+            wrapped(kWarn, "Another program holds the fans (FanControl, Afterburner...). The run leaves them alone, so its numbers "
+                           "depend on that program's speed, not on the app's fan curve.");
+            ImGui::Spacing();
+        } else if (fans.tool_running) {
+            wrapped(kWarn, "FanControl is running and may hold the fans, so this run's numbers can depend on its curve. Close it "
+                           "for a result on the app's fan curve.");
+            ImGui::Spacing();
+        }
+    }
     // The run looked at what else uses the card before it began, found
     // something, and waits for what to do about it.
     if (run.running && !run.busy_question.empty()) {

@@ -55,6 +55,33 @@ TEST_CASE("a fan tool does not stop a run, and the run says that it may hold the
     CHECK(fan_tool_warning({"explorer.exe", "MSIAfterburner.exe", "NotFanControl.exe", "FanControl.exe.bak"}).empty());
 }
 
+TEST_CASE("the window reads from the run's log who holds the fans (F-T4-1, F-T4-2)") {
+    const std::string tool = fan_tool_warning({"FanControl.exe"});
+    CHECK_FALSE(run_fans({}).tool_running);
+    CHECK_FALSE(run_fans({}).other_holds);
+    RunFans f = run_fans({tool, "the card at stock, five minutes; FanControl is running and may keep the fans"});
+    CHECK(f.tool_running);
+    CHECK_FALSE(f.other_holds);   // running is not holding: only the run's own reading says that
+    f = run_fans({tool, kFansForeignLine});
+    CHECK(f.other_holds);
+    f = run_fans({tool, kFansForeignLine, kFansHandedBackLine});
+    CHECK_FALSE(f.other_holds);
+    CHECK(f.tool_running);
+    f = run_fans({kFansForeignLine, kFansHandedBackLine, std::string("2026-12-02 22:34:37  ") + kFansForeignLine});
+    CHECK(f.other_holds);   // the last word counts, with or without a time stamp
+}
+
+TEST_CASE("gao --status names who most likely set a manual fan speed (status consistency)") {
+    CHECK(fan_status_text(FanReading{false, 30, 0}, {"FanControl.exe"}) == "driver control");
+    CHECK(fan_status_text(FanReading{true, 56, 56}, {"explorer.exe", "FanControl.exe", "GpuAutoOptimizer.exe"}) ==
+          "manual 56 % (FanControl is running: most likely its speed)");
+    CHECK(fan_status_text(FanReading{true, 45, 45}, {"MSIAfterburner.exe"}) ==
+          "manual 45 % (MSI Afterburner is running: most likely its speed)");
+    CHECK(fan_status_text(FanReading{true, 52, 52}, {"GpuAutoOptimizer.exe"}) ==
+          "manual 52 % (the app's tray copy is running: most likely its fan curve)");
+    CHECK(fan_status_text(FanReading{true, 52, 52}, {}) == "manual 52 % (set by a program: a run of this app, or another fan tool)");
+}
+
 TEST_CASE("a run starts when neither runs, whatever else does") {
     CHECK(other_tool_refusal({}).empty());
     CHECK(other_tool_refusal({"explorer.exe", "Discord.exe", "GpuAutoOptimizer.exe", "gao.exe"}).empty());

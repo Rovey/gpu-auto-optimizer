@@ -357,6 +357,7 @@ TEST_CASE("an undervolt judged against stock shows the averages it was judged on
     o.result.baseline.score = 5600;   // the ceiling's measurement; not what is compared
     o.before = judged_run(5641, 194, 66, 60, 68, 61);
     o.after = judged_run(5625, 155, 59, 55, 61, 56);
+    o.fans_on_curve = true;
     const auto lines = gao::app::result_lines(o);
     CHECK(has_line(lines, "  before: averages of the last 150 s: score=5641 it/s  core=2790 MHz  power=194 W  temp=66 C  fan=60 %;  "
                           "whole 300 s: peak=68 C  fan at the end=61 %"));
@@ -365,6 +366,22 @@ TEST_CASE("an undervolt judged against stock shows the averages it was judged on
     CHECK(has_line(lines, "  both with the fans on the app's curve; the result was judged on the averages"));
     CHECK_FALSE(has_line(lines, "score=5600"));
     CHECK_FALSE(has_line(lines, "score=5541"));   // the whole run's score is not the one compared
+}
+
+TEST_CASE("an undervolt judged while another program had the fans does not say they were on the app's curve (F-T4-3)") {
+    UndervoltOutcome o;
+    o.ran = true;
+    o.saved = true;
+    o.result.ok = true;
+    o.result.freq_khz = 2790000;
+    o.result.applied_uv = 990000;
+    o.result.stock_uv = 1100000;
+    o.before = judged_run(5402, 193, 71, 56, 74, 56);
+    o.after = judged_run(5386, 149, 61, 56, 63, 56);
+    const auto lines = gao::app::result_lines(o);   // fans_on_curve: false, as with FanControl at 56 %
+    CHECK_FALSE(has_line(lines, "both with the fans on the app's curve"));
+    CHECK(has_line(lines, "  not with the fans on the app's curve (another program or the driver had them); the result was judged on "
+                          "the averages"));
 }
 
 TEST_CASE("the saved comparison of a judged undervolt keeps the averages it was judged on, and survives the profile file") {

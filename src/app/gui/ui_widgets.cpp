@@ -268,7 +268,7 @@ void telemetry_tiles(const UiState& s) {
     // Who has the fans: the app's curve, the NVIDIA driver, another program,
     // or, during a run, the run itself (its curve, or its fan measurement).
     const char* mode = fan_owner_label(
-        fan_owner(s.fan_state.mode, s.fan_control && s.fan_available, s.run_active, s.run_tunes_fans, s.fan_manual));
+        fan_owner(s.fan_state.mode, s.fan_control && s.fan_available, s.run_active, s.run_tunes_fans, s.fan_manual, s.run_fans_other));
     tile("fan", kIconFan, "Fan speed", reading(t.fan_pct, " %") + mode, w, h);
 }
 

@@ -178,8 +178,16 @@ FanState FanDriver::tick(const int temp_c, const int power_w, const std::chrono:
         failed_on_.reset();
         state_ = {FanMode::Driver, 0, min_pct_};
     }
-    if (state_.mode == FanMode::Failed || state_.mode == FanMode::Foreign) return state_;
+    if (state_.mode == FanMode::Failed) return state_;
     if (!gpu_.set_fan_pct || !gpu_.set_fan_auto || !gpu_.read_fan) return state_;
+    // Stepped aside: the fans stay the other program's while they are manual.
+    // Back on the driver (FanControl closed, Afterburner's curve off), the
+    // curve takes them again (F-T5-0). No reading: keep stepping aside.
+    if (state_.mode == FanMode::Foreign) {
+        const auto seen = gpu_.read_fan();
+        if (!seen || seen->manual) return state_;
+        state_ = {FanMode::Driver, 0, min_pct_};
+    }
     // What does the driver have? Policy back to automatic without us: a driver
     // reset, so write again. Manual at a value we did not write: another tool.
     if (written_) {
@@ -190,7 +198,9 @@ FanState FanDriver::tick(const int temp_c, const int power_w, const std::chrono:
             written_at_.reset();
         } else if (seen->target_pct != *written_) {
             written_.reset();
+            written_at_.reset();
             state_ = {FanMode::Foreign, 0, min_pct_};
+            stepped_aside_ = true;
             return state_;
         } else if (seen->speed_pct == 0 && written_at_ && now - *written_at_ >= kFanStallGrace) {
             // Stalled at our own speed: this card's real minimum is higher.
@@ -206,6 +216,7 @@ FanState FanDriver::tick(const int temp_c, const int power_w, const std::chrono:
         // Manual while we have written nothing (the driver had the fans):
         // another program set them.
         state_ = {FanMode::Foreign, 0, min_pct_};
+        stepped_aside_ = true;
         return state_;
     }
     const FanCommand cmd = ctrl_.decide(temp_c, power_w, now, power_limit_w);
@@ -226,10 +237,12 @@ FanState FanDriver::tick(const int temp_c, const int power_w, const std::chrono:
     return state_;
 }
 
-FanOwner fan_owner(FanMode app_mode, bool app_controls, bool run_active, bool run_tunes_fans, std::optional<bool> manual) {
+FanOwner fan_owner(FanMode app_mode, bool app_controls, bool run_active, bool run_tunes_fans, std::optional<bool> manual,
+                   bool run_fans_other) {
     if (run_active) {
         if (!manual) return FanOwner::Unknown;
         if (!*manual) return FanOwner::Driver;
+        if (run_fans_other) return FanOwner::Other;   // a manual speed, but not the run's (F-T4-2)
         return run_tunes_fans ? FanOwner::Measuring : FanOwner::Run;
     }
     if (app_mode == FanMode::Curve) return FanOwner::Curve;
