@@ -106,6 +106,16 @@ bool Nvapi::Init() {
     return true;
 }
 
+std::string nvapi_status_text(int status) {
+    const char* meaning = status == -3     ? "no implementation"
+                          : status == -5   ? "invalid argument"
+                          : status == -9   ? "incompatible struct version"
+                          : status == -104 ? "not supported"
+                          : status == -137 ? "needs administrator rights"
+                                           : nullptr;
+    return "NVAPI error " + std::to_string(status) + (meaning ? " (" + std::string(meaning) + ")" : std::string());
+}
+
 void* Nvapi::GpuHandle(unsigned gpu) {
     if (!inited_) { error_ = "NVAPI not initialized"; return nullptr; }
     if (gpu >= gpus_.size()) { error_ = "GPU index out of range"; return nullptr; }
@@ -121,7 +131,8 @@ bool Nvapi::GetPstates20(unsigned gpu, unsigned char* buf) {
 
     std::memset(buf, 0, kBufferSize);
     PutU32(buf, kOffVersion, kVersionV2);  // the driver requires the version tag pre-set on entry
-    if (get_pstates20(handle, buf) != kNvapiOk) { error_ = "NvAPI_GPU_GetPstates20 failed"; return false; }
+    const nvapi_status_t rc = get_pstates20(handle, buf);
+    if (rc != kNvapiOk) { error_ = "NvAPI_GPU_GetPstates20: " + nvapi_status_text(rc); return false; }
     return true;
 }
 
@@ -141,14 +152,20 @@ std::optional<ClockOffsetRanges> Nvapi::ReadOffsetRangesMhz(unsigned gpu) {
 }
 
 bool Nvapi::SetDeltaKhz(unsigned gpu, int offset_bytes, int khz) {
+    // Every failure names the offset, the step and the driver's status: a
+    // reset to stock writes both offsets, and a run shows what this says.
+    auto fail = [&](const std::string& why) {
+        error_ = (offset_bytes == kOffCoreDelta ? "core offset: " : "memory offset: ") + why;
+        return false;
+    };
     void* handle = GpuHandle(gpu);
-    if (!handle) return false;  // error_ set by GpuHandle
+    if (!handle) return fail(error_);  // GpuHandle said why
 
     unsigned char buf[kBufferSize];
-    if (!GetPstates20(gpu, buf)) return false;  // error_ set by GetPstates20; buf holds the current state
+    if (!GetPstates20(gpu, buf)) return fail(error_);  // GetPstates20 said why; buf holds the current state otherwise
 
     auto set_pstates20 = (fn_set_pstates20)QueryFn(kSetPstates20Id);
-    if (!set_pstates20) { error_ = "NvAPI_GPU_SetPstates20: nvapi_QueryInterface returned null"; return false; }
+    if (!set_pstates20) return fail("NvAPI_GPU_SetPstates20: nvapi_QueryInterface returned null");
 
     // Minimal SET: restrict the edit to P0 and mark it editable. This is the
     // technique already proven on this hardware; without it the driver can
@@ -158,23 +175,18 @@ bool Nvapi::SetDeltaKhz(unsigned gpu, int offset_bytes, int khz) {
     PutU32(buf, kOffNumPstates, 1);
     PutU32(buf, offset_bytes, static_cast<unsigned>(khz));  // int32 stored bit-for-bit
 
-    if (set_pstates20(handle, buf) != kNvapiOk) { error_ = "NvAPI_GPU_SetPstates20 failed"; return false; }
+    const nvapi_status_t rc = set_pstates20(handle, buf);
+    if (rc != kNvapiOk) return fail("write refused, " + nvapi_status_text(rc));
 
     // NvAPI_GPU_SetPstates20 can return NVAPI_OK for a delta it did not
     // actually apply. This read-back is the only way to know whether the
     // write landed, and it is the entire reason this function exists.
     unsigned char verify_buf[kBufferSize];
-    if (!GetPstates20(gpu, verify_buf)) {
-        error_ = "NvAPI_GPU_SetPstates20 read-back failed: " + error_;
-        return false;
-    }
+    if (!GetPstates20(gpu, verify_buf)) return fail("written, but it could not be read back, " + error_);
     const int actual_khz = GetI32(verify_buf, offset_bytes);
     const int diff = actual_khz > khz ? actual_khz - khz : khz - actual_khz;
-    if (diff > kToleranceKhz) {
-        error_ = "NvAPI_GPU_SetPstates20 read-back mismatch: requested " + std::to_string(khz) +
-                 " kHz, driver reports " + std::to_string(actual_khz) + " kHz";
-        return false;
-    }
+    if (diff > kToleranceKhz)
+        return fail("written, but it reads back " + std::to_string(actual_khz) + " kHz, wanted " + std::to_string(khz) + " kHz");
     return true;
 }
 
@@ -207,7 +219,7 @@ bool Nvapi::VfCall(unsigned gpu, unsigned id, const char* name, unsigned char* b
     auto call = (fn_get_pstates20)QueryFn(id);   // the same shape: (gpu handle, buffer)
     if (!call) { error_ = std::string(name) + ": nvapi_QueryInterface returned null"; return false; }
     const nvapi_status_t rc = call(handle, buf);
-    if (rc != kNvapiOk) { error_ = std::string(name) + " failed (" + std::to_string(rc) + ")"; return false; }
+    if (rc != kNvapiOk) { error_ = std::string(name) + ": " + nvapi_status_text(rc); return false; }
     return true;
 }
 
@@ -306,14 +318,13 @@ bool Nvapi::ResetOffsets(unsigned gpu) {
     // Best-effort across both, deliberately: reset is the escape hatch a
     // user reaches for after something went wrong, so a failed core reset
     // must not skip the memory reset. Report failure if either failed, but
-    // always attempt both and keep whichever error is more specific (naming
-    // which one failed) if both do.
+    // always attempt both, and say what each one that failed said: each
+    // names its own offset.
     const bool core_ok = SetDeltaKhz(gpu, kOffCoreDelta, 0);
     const std::string core_error = error_;
     const bool mem_ok = SetDeltaKhz(gpu, kOffMemDelta, 0);
     if (core_ok && mem_ok) return true;
-    error_ = "core reset " + (core_ok ? std::string("OK") : "failed (" + core_error + ")") +
-             "; mem reset " + (mem_ok ? std::string("OK") : "failed (" + error_ + ")");
+    if (!core_ok) error_ = mem_ok ? core_error : core_error + "; " + error_;
     return false;
 }
 

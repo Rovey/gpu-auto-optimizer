@@ -76,6 +76,10 @@ struct GpuControl {
     std::function<bool(int)> set_power_limit;   // percent of default
     std::function<std::pair<int, int>()> power_limit_range_pct;   // {min, max}, percent of default
     std::function<bool()> reset_to_stock;
+    // Why the last reset_to_stock failed: every step that failed, each with the
+    // driver's status and the values that did not agree. Empty text: that
+    // reset did not fail. Empty callback: this control gives no reason.
+    std::function<std::string()> stock_failure;
     std::function<std::optional<AppliedState>()> read_applied;   // nullopt when a read fails
     // The offset ranges the driver reports; nullopt when a read fails. Empty:
     // the search and apply_profile use their built-in limits.
@@ -103,5 +107,13 @@ struct GpuControl {
     std::function<std::optional<std::vector<VfPoint>>()> read_vf_curve;   // lowest voltage first; nullopt when a read fails
     std::function<bool(const std::vector<VfOffset>&)> write_vf_offsets;   // the named slots; the others keep their offset
 };
+
+// `text`, followed by the reason the control has for its last reset to stock
+// that failed, when it has one. For right after a reset_to_stock that
+// returned false.
+inline std::string with_stock_failure(const GpuControl& gpu, const std::string& text) {
+    const std::string why = gpu.stock_failure ? gpu.stock_failure() : std::string();
+    return why.empty() ? text : text + ": " + why;
+}
 
 }

@@ -143,19 +143,19 @@ int reset() {
     gao::Nvapi nvapi;
     if (!nvapi.Init()) { std::printf("NVAPI init failed: %s\n", nvapi.Error().c_str()); return 1; }
     // A flat top on the voltage/frequency curve first: the offset reset below
-    // is not known to remove one.
-    gao::GpuControl curve;
-    curve.read_vf_curve = [&nvapi] { return nvapi.ReadVfCurve(kGpu); };
-    curve.write_vf_offsets = [&nvapi](const std::vector<gao::VfOffset>& offsets) { return nvapi.WriteVfRawOffsets(kGpu, offsets); };
+    // is not known to remove one. Each step that fails says which one it is
+    // and what the driver answered, as a run's reset does (issue #110).
     std::string why;
-    bool ok = gao::remove_vf_shape(curve, &why);
+    bool ok = gao::remove_curve_shape(nvapi, kGpu, &why);
     if (!ok) std::printf("curve: %s\n", why.c_str());
-    ok = nvapi.ResetOffsets(kGpu) && ok;
+    const bool offsets_ok = nvapi.ResetOffsets(kGpu);
+    const std::string offsets_error = offsets_ok ? std::string() : nvapi.Error();   // before the read below can replace it
+    ok = offsets_ok && ok;
     const auto readback = nvapi.ReadOffsetsMhz(kGpu);
     std::printf("reset: requested core 0 MHz, mem 0 MHz\n");
     if (readback) std::printf("read back core %d MHz, mem %d MHz\n", readback->first, readback->second);
     else std::printf("read back unavailable (%s)\n", nvapi.Error().c_str());
-    if (!ok) std::printf("%s\n", nvapi.Error().c_str());
+    if (!offsets_ok) std::printf("%s\n", offsets_error.c_str());
     // Power limit back to the driver default, where the card supports it.
     gao::Nvml nvml;
     if (!nvml.Init()) {
@@ -163,7 +163,7 @@ int reset() {
         ok = false;
     } else if (nvml.PowerLimitRangePct(kGpu)) {
         const bool power_ok = nvml.SetPowerLimitPct(kGpu, 100);
-        std::printf("power limit: default %s\n", power_ok ? "restored" : nvml.Error().c_str());
+        std::printf("%s\n", power_ok ? "power limit: default restored" : nvml.Error().c_str());
         ok = ok && power_ok;
     }
     std::printf("%s\n", ok ? "OK" : "MISMATCH");

@@ -50,6 +50,10 @@ template <class F> bool guarded_driver(F f) {
 class GuardedGpu {
 public:
     explicit GuardedGpu(unsigned gpu);
+    // For tests: `inner` in place of the two libraries, as if Init had
+    // connected to them. Init is not called, and recover finds nothing to
+    // reconnect to without loading a library.
+    GuardedGpu(unsigned gpu, GpuControl inner);
     ~GuardedGpu();
     GuardedGpu(const GuardedGpu&) = delete;              // control()'s callbacks point at this object
     GuardedGpu& operator=(const GuardedGpu&) = delete;
@@ -76,13 +80,16 @@ public:
 
 private:
     bool Connect(std::string* why);
+    void Wire();
     void Disconnect();
     bool Recover();
     bool FanAuto();
+    bool ResetToStock();
     bool DeliverFanAuto();
     template <class R, class Fn> R Call(R fail, Fn fn);
 
     const unsigned gpu_;
+    bool stand_in_ = false;          // built over a control given by a test: there are no libraries
     // One driver call at a time, and never one while the libraries are being
     // replaced: an emergency handler calls control() from another thread.
     mutable std::mutex mutex_;
@@ -95,6 +102,7 @@ private:
     // fans may still be at a manual speed. Recover delivers it.
     bool fan_auto_owed_ = false;
     unsigned fan_generation_ = 0;    // GpuControl::fan_generation
+    std::string stock_failure_;      // GpuControl::stock_failure: why the last reset to stock failed
 };
 
 }

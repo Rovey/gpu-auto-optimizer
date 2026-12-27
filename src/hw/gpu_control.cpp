@@ -1,7 +1,22 @@
 #include "hw/gpu_control.hpp"
 #include "core/vf_curve.hpp"
+#include <memory>
 
 namespace gao {
+
+bool remove_curve_shape(Nvapi& nvapi, unsigned gpu, std::string* why) {
+    std::string refused;   // what the driver answered to a write it did not accept
+    GpuControl curve;
+    curve.read_vf_curve = [&nvapi, gpu] { return nvapi.ReadVfCurve(gpu); };
+    curve.write_vf_offsets = [&](const std::vector<VfOffset>& offsets) {
+        const bool ok = nvapi.WriteVfRawOffsets(gpu, offsets);
+        if (!ok) refused = nvapi.Error();
+        return ok;
+    };
+    if (remove_vf_shape(curve, why)) return true;
+    if (why && !refused.empty()) *why += " (" + refused + ")";
+    return false;
+}
 
 // Wires the two drivers into the single struct core code sees. Callbacks the
 // hardware cannot support are left empty on purpose, so callers can tell.
@@ -23,15 +38,22 @@ GpuControl make_gpu_control(Nvml& nvml, Nvapi& nvapi, unsigned gpu) {
     // same offset on every point of the curve and goes with the offset reset,
     // as it always did; only a shape (a flat top) is zeroed first, and only
     // then does the curve add a write, or a way to fail, to a reset.
-    c.reset_to_stock = [&nvapi, &nvml, gpu, power, read = c.read_vf_curve, write = c.write_vf_offsets] {
-        GpuControl only_curve;
-        only_curve.read_vf_curve = read;
-        only_curve.write_vf_offsets = write;
-        std::string ignored;
-        const bool curve = remove_vf_shape(only_curve, &ignored);
-        const bool offsets = nvapi.ResetOffsets(gpu);
-        return (power ? nvml.SetPowerLimitPct(gpu, 100) : true) && offsets && curve;
+    //
+    // Every step is tried whatever the one before it did, and each one that
+    // failed is kept with what the driver said, for stock_failure: "could not
+    // set the card to stock" alone does not tell which write a card refused
+    // (issue #110).
+    const auto failure = std::make_shared<std::string>();
+    c.reset_to_stock = [&nvapi, &nvml, gpu, power, failure] {
+        failure->clear();
+        auto failed = [&](const std::string& why) { *failure += (failure->empty() ? "" : "; ") + why; };
+        std::string why;
+        if (!remove_curve_shape(nvapi, gpu, &why)) failed(why);
+        if (!nvapi.ResetOffsets(gpu)) failed(nvapi.Error());
+        if (power && !nvml.SetPowerLimitPct(gpu, 100)) failed(nvml.Error());
+        return failure->empty();
     };
+    c.stock_failure = [failure] { return *failure; };
     // What is applied right now, straight from the driver. A card without
     // power control counts as 100 %.
     c.read_applied = [&nvapi, &nvml, gpu, power]() -> std::optional<AppliedState> {

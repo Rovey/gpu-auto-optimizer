@@ -561,7 +561,7 @@ OptimizeResult optimize(const GpuControl& gpu, const Objectives& obj, Journal& j
             log("could not reset to stock; reconnecting and trying once more");
             if (!reconnect() || !reset_to_stock()) reconnect_futile = true;
         }
-        if (!gpu.recover || reconnect_futile) return finish_fail("could not reset to stock");
+        if (!gpu.recover || reconnect_futile) return finish_fail(with_stock_failure(gpu, "could not reset to stock"));
         // A baseline taken on a card that is not back from that reset would
         // lower every later threshold. No health probe here: there is no
         // baseline to judge it by yet.

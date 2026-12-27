@@ -39,6 +39,7 @@ struct UvCard {
     bool aborted_now = false;
     bool with_recover = true;
     bool recover_fails = false;   // the driver does not come back: the card stays out of reach
+    std::string stock_failure;    // not empty: what the control says about a reset to stock that failed
     bool with_prepare = false;    // the run offers UndervoltIo::prepare_load
     int prepares = 0;
     int blind_health_probes = 0;  // this many 5 s probes end NO TELEMETRY, the card computing normally
@@ -120,6 +121,7 @@ struct UvCard {
         };
         g.set_mem_offset = [this](int mhz) { if (dead) return false; mem = mhz; return true; };
         g.set_power_limit = [this](int pct) { if (dead) return false; power = pct; return true; };
+        if (!stock_failure.empty()) g.stock_failure = [this] { return stock_failure; };
         if (with_recover)
             g.recover = [this] { if (recovers == 0) journal_at_first_recover = journal; ++recovers; if (recover_fails) return false; dead = false; std::fill(raw.begin(), raw.end(), 0); core = mem = 0; power = 100; return true; };
         return g;
@@ -360,6 +362,17 @@ TEST_CASE("find_undervolt: a second blind health probe after the load was rebuil
     CHECK(r.reason == "the card was not usable when checked after a driver reset");
     CHECK(card.recovers == 2);
     CHECK(card.at_stock());
+}
+
+TEST_CASE("find_undervolt: a card that cannot be set to stock at the start gives the reason its control has") {
+    UvCard card;
+    card.dead = true;   // every write fails
+    card.with_recover = false;
+    card.stock_failure = "power limit: write refused, NVML error 3 (not supported), now 60 W, default 50 W";
+    const auto r = card.go();
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == "could not set the card to stock: power limit: write refused, NVML error 3 (not supported), now 60 W, default 50 W");
+    CHECK(card.probes == 0);
 }
 
 TEST_CASE("find_undervolt: a reset without a way to reconnect ends the run") {
