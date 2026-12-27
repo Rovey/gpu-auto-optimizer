@@ -36,7 +36,7 @@ FanTuneResult tune_fan(const GpuControl& gpu, const FanTuneIo& io, int limit_tem
     const int floor_pct = std::clamp(std::max(min_pct, gpu.fan_min_pct), 0, 100);
     // On the step grid, rounded up: a start that is too quiet costs a round.
     int speed = std::clamp((start_pct + kFanTuneStepPct - 1) / kFanTuneStepPct * kFanTuneStepPct, floor_pct, 100);
-    log("fan tune: the lowest fan speed that keeps the card at " + std::to_string(r.target_c) + " C under this load, from " +
+    log(kFanTuneStartLine + std::to_string(r.target_c) + " C under this load, from " +
         std::to_string(speed) + " %");
     int best = -1, best_temp = 0;
     bool going_up = false;

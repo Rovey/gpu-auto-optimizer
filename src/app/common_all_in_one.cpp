@@ -57,11 +57,8 @@ FanStepOutcome fan_step(const OptimizeHooks& hooks, int start_pct) {
     const KeepAwake keep_awake;
     std::optional<FanDriver> fans;   // drives the curve under test during the final run
     const Probe probe = [&](double seconds, int max_temp, double stall_below) {
-        auto read = [&] {
-            const Telemetry t = gpu.read();
-            if (fans) fans->tick(t.temp_c, t.power_w, std::chrono::steady_clock::now(), t.power_limit_w);
-            return t;
-        };
+        // With the lines of read_with_fans: the window reads from them who has the fans (run_fans).
+        auto read = [&] { return fans ? read_with_fans(gpu, *fans, hooks) : gpu.read(); };
         const StabilityResult r = run_stability([&] { return load->Batch(); }, read, seconds, max_temp, hooks.aborted, stall_below);
         if (is_reset(r.verdict)) driver_reset = true;
         return r;

@@ -267,7 +267,7 @@ int status() {
         std::printf("undervolt:  %s\n", state);
     }
     if (const auto fan = nvml.ReadFan(kGpu))
-        std::printf("fans:       %s\n", fan->manual ? ("manual " + std::to_string(fan->target_pct) + " %").c_str() : "driver control");
+        std::printf("fans:       %s\n", gao::fan_status_text(*fan, gao::app::running_programs()).c_str());
     if (const auto target = nvml.TempTarget(kGpu)) {
         const auto usual = nvapi.TempTargetDefaultC(kGpu);
         const std::string note = !usual ? std::string() : *usual == *target ? ", its default" : ", NOT its default of " + std::to_string(*usual) + " C";

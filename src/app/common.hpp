@@ -115,6 +115,8 @@ struct OptimizeHooks {
 // The programs that use the card right now, as a run would find them before
 // it starts: a look of a few seconds. Changes nothing; needs no elevation.
 std::vector<BusyProgram> busy_now();
+// The file names of the programs that run now; none when they cannot be had.
+std::vector<std::string> running_programs();
 
 // What a stopped run puts back. tune_before_run, before the run touches the
 // card: the saved tune when that is what the card holds now (nullopt: stock,
@@ -170,6 +172,9 @@ struct UndervoltOutcome {
     // shows them shows that part's averages, and the peak apart. Empty on top
     // of a saved tune, and when the result was not kept.
     std::optional<StabilityResult> before, after;
+    // Both of them ran with the fans on the run's curve. False: another
+    // program or the driver had them (alike on both sides, or it was not judged).
+    bool fans_on_curve = false;
     bool saved = false;        // the profile was saved for --apply / boot-apply
     std::string save_note;     // why it was not saved, when !saved
 };

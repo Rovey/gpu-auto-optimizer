@@ -197,6 +197,29 @@ std::string other_tool_refusal(const std::vector<std::string>& running) {
     return std::string(tool) + kOtherToolRefusalTail;
 }
 
+RunFans run_fans(const std::vector<std::string>& log) {
+    RunFans out;
+    // The lines may carry a time stamp in front (run.log); the window's do not.
+    for (const std::string& line : log) {
+        if (line.find("fans: FanControl is running") != std::string::npos) out.tool_running = true;
+        if (line.find(kFansForeignLine) != std::string::npos) out.other_holds = true;
+        // Handed back, a write of the curve that failed (the driver has them),
+        // or the fan tune, which sets them itself whoever had them.
+        for (const char* ends : {kFansHandedBackLine, kFansFailedLine, kFanTuneStartLine})
+            if (line.find(ends) != std::string::npos) out.other_holds = false;
+    }
+    return out;
+}
+
+std::string fan_status_text(const FanReading& fan, const std::vector<std::string>& running) {
+    if (!fan.manual) return "driver control";
+    const std::string speed = "manual " + std::to_string(fan.target_pct) + " %";
+    if (is_running(running, "fancontrol.exe")) return speed + " (FanControl is running: most likely its speed)";
+    if (is_running(running, "msiafterburner.exe")) return speed + " (MSI Afterburner is running: most likely its speed)";
+    if (is_running(running, "gpuautooptimizer.exe")) return speed + " (the app's tray copy is running: most likely its fan curve)";
+    return speed + " (set by a program: a run of this app, or another fan tool)";
+}
+
 std::string fan_tool_warning(const std::vector<std::string>& running) {
     if (!is_running(running, "fancontrol.exe")) return {};
     return "fans: FanControl is running and may hold the fans, so this run's numbers can depend on its curve. Close it for a "

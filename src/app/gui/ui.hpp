@@ -68,6 +68,7 @@ struct UiState {
     // whether the run is measuring the fans right now.
     bool run_active = false;
     bool run_tunes_fans = false;
+    bool run_fans_other = false;   // the run says another program holds the fans (run_fans)
     std::optional<bool> fan_manual;
     std::optional<FanPreset> optimize_fan;   // fan curve for the next run; empty: the profile's own
     // The voltage/frequency curve during a run from this window, read back

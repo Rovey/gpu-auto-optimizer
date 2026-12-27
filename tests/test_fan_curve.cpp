@@ -327,6 +327,55 @@ TEST_CASE("another tool's manual speed makes the driver step aside") {
     CHECK(f.writes == 1);
 }
 
+TEST_CASE("fans handed back to the driver by the other program are the curve's again (F-T5-0)") {
+    FakeFans f;
+    const GpuControl g = f.gpu();
+    FanDriver d(g, simple(), 90);
+    const auto t = Clock::now();
+    CHECK_FALSE(d.stepped_aside());
+    f.manual = true;
+    f.target = 56;   // FanControl holds 56 %
+    CHECK(d.tick(60, 150, t).mode == FanMode::Foreign);
+    CHECK(d.stepped_aside());
+    CHECK(d.tick(60, 150, t).mode == FanMode::Foreign);   // still manual: still its
+    CHECK(f.writes == 0);
+    f.manual = false;   // FanControl closed: the driver has them again
+    const FanState s = d.tick(60, 150, t);
+    CHECK(s.mode == FanMode::Curve);
+    CHECK(f.manual);
+    CHECK(f.target == 60);
+    CHECK(d.stepped_aside());   // what was measured meanwhile was not on the curve alone
+}
+
+TEST_CASE("handed back below the fan-stop threshold, the driver keeps the fans until the card warms up") {
+    FakeFans f;
+    const GpuControl g = f.gpu();
+    FanDriver d(g, FanCurve{50, {{50, 52}, {70, 52}, {75, 100}}}, 75);
+    const auto t = Clock::now();
+    f.manual = true;
+    f.target = 56;
+    CHECK(d.tick(40, 15, t).mode == FanMode::Foreign);
+    f.manual = false;
+    CHECK(d.tick(40, 15, t).mode == FanMode::Driver);
+    CHECK(f.writes == 0);
+    CHECK(d.tick(52, 150, t + std::chrono::seconds(1)).mode == FanMode::Curve);
+    CHECK(f.target == 52);
+}
+
+TEST_CASE("without a fan reading the driver keeps stepping aside") {
+    FakeFans f;
+    GpuControl g = f.gpu();
+    FanDriver d(g, simple(), 90);
+    const auto t = Clock::now();
+    f.manual = true;
+    f.target = 56;
+    CHECK(d.tick(60, 150, t).mode == FanMode::Foreign);
+    g.read_fan = [] { return std::optional<FanReading>(); };
+    f.manual = false;
+    CHECK(d.tick(60, 150, t).mode == FanMode::Foreign);
+    CHECK(f.writes == 0);
+}
+
 TEST_CASE("a failed write hands the fans back and stops") {
     FakeFans f;
     f.fail_writes = true;
@@ -526,6 +575,11 @@ TEST_CASE("who has the fans, for the label next to the fan speed") {
     // The run is over: back to what the app's own driver says.
     CHECK(fan_owner(FanMode::Driver, true, false, true, true) == FanOwner::Driver);
     CHECK(fan_owner(FanMode::Curve, true, false, true, true) == FanOwner::Curve);
+    // FanControl holds a manual speed during a run: not "(run)" (F-T4-2).
+    CHECK(fan_owner(FanMode::Driver, true, true, false, true, true) == FanOwner::Other);
+    CHECK(fan_owner(FanMode::Driver, true, true, true, true, true) == FanOwner::Other);
+    CHECK(fan_owner(FanMode::Driver, true, true, false, false, true) == FanOwner::Driver);   // handed back to the driver
+    CHECK(fan_owner(FanMode::Driver, true, false, false, true, true) == FanOwner::Driver);   // no run: the run's word is old
 }
 
 TEST_CASE("every owner of the fans has its label") {

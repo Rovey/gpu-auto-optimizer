@@ -169,7 +169,11 @@ bool undervolt_result(const app::UndervoltOutcome& o, bool put_back) {
             row("Fan speed, average", reading(b.avg_fan_pct, " %"), reading(a.avg_fan_pct, " %"));
             row("Peak temperature, whole run", reading(before.peak_temp_c, " \xC2\xB0""C"), reading(after.peak_temp_c, " \xC2\xB0""C"));
             row("Fan speed at the end", reading(before.end_fan_pct, " %"), reading(after.end_fan_pct, " %"));
-        }, true);
+        }, o.fans_on_curve);   // not "on the app's curve" when another program had the fans (F-T4-3)
+        if (!o.fans_on_curve)
+            wrapped(kDim, "The fans were not on the app's curve throughout: another program or the NVIDIA driver had them. The "
+                          "averages are of the last " + std::to_string(static_cast<int>(after.counted.seconds + 0.5)) +
+                              " s of each run, when the card was warm: the result was judged on them.");
         return true;
     }
     comparison(before, after, [&](auto row) {

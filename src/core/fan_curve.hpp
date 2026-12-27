@@ -102,7 +102,7 @@ private:
 enum class FanMode {
     Driver,    // the driver controls the fans (fan-stop zone, no reading, or not started)
     Curve,     // we set a manual speed
-    Foreign,   // another program set a manual speed; we stepped aside
+    Foreign,   // another program set a manual speed; we stepped aside until it hands them back
     Failed,    // a write did not verify; handed back and stopped until a reconnect
 };
 
@@ -118,16 +118,19 @@ struct FanState {
 // released and knows nothing: what the card reports decides (manual: a
 // speed set by hand; nullopt when it could not be read). A manual speed is
 // the run's then, set by its own curve or, while it tunes the fans
-// (run_tunes_fans), by its measurement.
+// (run_tunes_fans), by its measurement; unless the run said another program
+// holds them (run_fans_other, core/search.hpp run_fans).
 enum class FanOwner { Unknown, Driver, Curve, Other, Run, Measuring };
-FanOwner fan_owner(FanMode app_mode, bool app_controls, bool run_active, bool run_tunes_fans, std::optional<bool> manual);
+FanOwner fan_owner(FanMode app_mode, bool app_controls, bool run_active, bool run_tunes_fans, std::optional<bool> manual,
+                   bool run_fans_other = false);
 // Short on purpose: it shares a tile with the speed ("(measuring)" was cut off there).
 const char* fan_owner_label(FanOwner owner);   // "", " (driver)", " (curve)", " (other program)", " (run)", " (tuning)"
 
 // Writes a FanController's decisions through GpuControl, once a second.
 // Writes only on a change of 2 % or more (or to reach 100 %), re-applies after
-// a driver reset, steps aside when another program set the fans, and hands the
-// fans back to the driver on release() or on any failed write.
+// a driver reset, steps aside when another program set the fans (and takes them
+// again once that program hands them back to the driver), and hands the fans
+// back to the driver on release() or on any failed write.
 class FanDriver {
 public:
     // min_pct: a minimum learned earlier for this card; never below NVML's own.
@@ -138,6 +141,9 @@ public:
     void set_curve(FanCurve curve, int max_temp_c);
     void release();
     FanState state() const { return state_; }
+    // Another program held the fans at some point since this driver started:
+    // whatever was measured meanwhile was not on this curve alone.
+    bool stepped_aside() const { return stepped_aside_; }
 
 private:
     void fail();
@@ -150,6 +156,7 @@ private:
     std::optional<std::chrono::steady_clock::time_point> written_at_;
     std::optional<unsigned> failed_on_;   // the connection a fan call failed on; empty: a reconnect does not help
     int min_pct_;
+    bool stepped_aside_ = false;
 };
 
 }
