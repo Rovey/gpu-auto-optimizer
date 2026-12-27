@@ -465,6 +465,23 @@ TEST_CASE("a failed reset with no driver reset, and a recovery that got stock ba
     CHECK_FALSE(has_line(gao::app::result_lines(all), "restart Windows"));
 }
 
+// Issue #110: a laptop card on which a run only said that it could not set the
+// card to stock, with nothing to tell which step the driver had refused.
+TEST_CASE("a run that could not set the card to stock says which step failed, in its RESULT line too") {
+    const std::string why = "power limit: write refused, NVML error 3 (not supported), now 60 W, default 50 W";
+    gao::GpuControl gpu;
+    gpu.stock_failure = [&] { return why; };
+    UndervoltOutcome o;   // not started: the reset comes before the measurement at stock
+    o.error = gao::with_stock_failure(gpu, "could not set the card to stock");
+    CHECK(gao::app::result_lines(o) == std::vector<std::string>{"RESULT: not started -- could not set the card to stock: " + why});
+    CHECK_FALSE(gao::app::is_refusal(o.error));   // a fault: the window keeps run.log with it
+
+    // A control that gives no reason, and a reset that did not fail, leave the words as they were.
+    CHECK(gao::with_stock_failure(gao::GpuControl{}, "could not set the card to stock") == "could not set the card to stock");
+    gpu.stock_failure = [] { return std::string(); };
+    CHECK(gao::with_stock_failure(gpu, "could not set the card to stock") == "could not set the card to stock");
+}
+
 // Hardware check 115, the paths after the overclock and the undervolt: the
 // fan step of All in one and the retest end their reasons with stock_end.
 TEST_CASE("a way out to stock says where it left the card, and after a driver reset that the GPU could not be reached") {

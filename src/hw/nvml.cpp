@@ -57,6 +57,26 @@ constexpr unsigned kFanPolicyAuto = 0;     // NVML_FAN_POLICY_TEMPERATURE_CONTIN
 constexpr unsigned kFanPolicyManual = 1;   // NVML_FAN_POLICY_MANUAL
 static std::atomic<bool> g_abandoned{false};
 
+constexpr nvmlReturn_t NVML_ERROR_FUNCTION_NOT_FOUND = 13;   // also said here for an entry point the library does not have
+
+std::string nvml_status_text(int status) {
+    const char* meaning = status == 2                              ? "invalid argument"
+                          : status == 3                            ? "not supported"
+                          : status == 4                            ? "no permission, needs administrator rights"
+                          : status == NVML_ERROR_FUNCTION_NOT_FOUND ? "not in this nvml.dll"
+                          : status == 15                           ? "the card is lost"
+                          : status == 16                           ? "the card needs a reset"
+                          : status == 999                          ? "unknown error"
+                                                                   : nullptr;
+    return "NVML error " + std::to_string(status) + (meaning ? " (" + std::string(meaning) + ")" : std::string());
+}
+
+// A power limit for a message: whole watts where it is, else to a tenth.
+static std::string watts(unsigned mw) {
+    const unsigned tenths = (mw + 50) / 100;
+    return std::to_string(tenths / 10) + (tenths % 10 ? "." + std::to_string(tenths % 10) : std::string()) + " W";
+}
+
 void Nvml::Abandon() { g_abandoned = true; }
 bool Nvml::Abandoned() { return g_abandoned; }
 
@@ -169,6 +189,9 @@ bool Nvml::Init(const Fake& fake) {
     p_clock = fake.clock;
     p_temp = fake.temperature;
     p_temp_threshold = fake.temp_threshold;
+    p_pl_default = fake.power_default;
+    p_pl_constraints = fake.power_constraints;
+    p_pl_set = fake.power_set;
     g_refresh_wait_ms = fake.refresh_wait_ms;
     inited_ = start_locked();
     return inited_;
@@ -280,11 +303,16 @@ std::optional<std::pair<int, int>> Nvml::PowerLimitRangePct(unsigned index) {
 bool Nvml::SetPowerLimitPct(unsigned index, int pct) {
     nvmlDevice_t dev = nullptr;
     unsigned def = 0, now = 0;
-    if (!device(inited_, index, &dev)) { error_ = "NVML device not available"; return false; }
-    if (!p_pl_default || p_pl_default(dev, &def) != NVML_SUCCESS || def == 0) {
-        error_ = "nvmlDeviceGetPowerManagementDefaultLimit failed"; return false;
-    }
+    // Every failure says the step, the driver's status and the limits it is
+    // about: on a card that refuses the write (some laptop cards do) nothing
+    // else tells why a run could not start (issue #110).
+    auto fail = [&](const std::string& why) { error_ = "power limit: " + why; return false; };
+    if (!device(inited_, index, &dev)) return fail("NVML device not available");
+    const nvmlReturn_t default_rc = p_pl_default ? p_pl_default(dev, &def) : NVML_ERROR_FUNCTION_NOT_FOUND;
+    if (default_rc != NVML_SUCCESS) return fail("the default could not be read, " + nvml_status_text(default_rc));
+    if (def == 0) return fail("the driver reports a default of 0 W");
     const unsigned target = static_cast<unsigned>(static_cast<unsigned long long>(def) * pct / 100);
+    const std::string wanted = (pct == 100 ? "default " : "wanted ") + watts(target);
     auto close_enough = [&](unsigned mw) {
         const long long diff = static_cast<long long>(mw) - static_cast<long long>(target);
         return (diff < 0 ? -diff : diff) <= def / 100;
@@ -292,18 +320,15 @@ bool Nvml::SetPowerLimitPct(unsigned index, int pct) {
     // Already there: no write. Some cards report constraints but refuse the
     // set call; without this, resetting to a default they already have
     // would fail and block every run.
-    if (p_powerlimit && p_powerlimit(dev, &now) == NVML_SUCCESS && close_enough(now)) return true;
-    if (!p_pl_set || p_pl_set(dev, target) != NVML_SUCCESS) {
-        error_ = "nvmlDeviceSetPowerManagementLimit failed (elevated?)"; return false;
-    }
+    const bool now_known = p_powerlimit && p_powerlimit(dev, &now) == NVML_SUCCESS;
+    if (now_known && close_enough(now)) return true;
+    const nvmlReturn_t set_rc = p_pl_set ? p_pl_set(dev, target) : NVML_ERROR_FUNCTION_NOT_FOUND;
+    if (set_rc != NVML_SUCCESS)
+        return fail("write refused, " + nvml_status_text(set_rc) + ", " + (now_known ? "now " + watts(now) + ", " : std::string()) + wanted);
     // Never trust the return code: read the limit back.
-    if (!p_powerlimit || p_powerlimit(dev, &now) != NVML_SUCCESS) {
-        error_ = "nvmlDeviceGetPowerManagementLimit failed after set"; return false;
-    }
-    if (!close_enough(now)) {
-        error_ = "power limit read back " + std::to_string(now / 1000) + " W, requested " + std::to_string(target / 1000) + " W";
-        return false;
-    }
+    const nvmlReturn_t back_rc = p_powerlimit ? p_powerlimit(dev, &now) : NVML_ERROR_FUNCTION_NOT_FOUND;
+    if (back_rc != NVML_SUCCESS) return fail("written, but it could not be read back, " + nvml_status_text(back_rc) + ", " + wanted);
+    if (!close_enough(now)) return fail("written, but it reads back " + watts(now) + ", " + wanted);
     return true;
 }
 

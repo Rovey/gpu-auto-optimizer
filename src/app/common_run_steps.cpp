@@ -130,7 +130,7 @@ StockOutcome measure_stock(const OptimizeHooks& hooks, const std::optional<FanCu
         const OptimizeHooks& h;
         ~Unregister() { if (h.active_gpu) h.active_gpu(nullptr); }
     } unregister{hooks};
-    if (!gpu.reset_to_stock || !gpu.reset_to_stock()) return fail("could not set the card to stock");
+    if (!gpu.reset_to_stock || !gpu.reset_to_stock()) return fail(with_stock_failure(gpu, "could not set the card to stock"));
     out.temp_target_c = gpu.temp_target_c;
     // The run's fan curve, when given, from here to the end of the cool-down;
     // handed back to the driver on every way out (FanRelease).

@@ -79,7 +79,7 @@ UndervoltResult find_undervolt(const GpuControl& gpu, Journal& journal, const Un
         r.reason = "this card or driver does not offer the voltage/frequency curve";
         return r;   // nothing was touched
     }
-    if (!to_stock()) return finish_fail("could not set the card to stock");
+    if (!to_stock()) return finish_fail(with_stock_failure(gpu, "could not set the card to stock"));
     {   // before any load: a curve that cannot be read or is not at stock ends the run here
         const auto first = gpu.read_vf_curve();
         if (!first || first->empty()) return finish_fail("the curve could not be read");

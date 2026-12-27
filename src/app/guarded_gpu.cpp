@@ -88,6 +88,13 @@ constexpr DWORD kRecoverWaitMs = 2000;
 GuardedGpu::GuardedGpu(unsigned gpu)
     : gpu_(gpu), nvml_(std::make_unique<Nvml>()), nvapi_(std::make_unique<Nvapi>()) {}
 
+GuardedGpu::GuardedGpu(unsigned gpu, GpuControl inner) : GuardedGpu(gpu) {
+    stand_in_ = true;
+    inner_ = std::move(inner);
+    live_ = true;
+    Wire();
+}
+
 GuardedGpu::~GuardedGpu() {
     // Shutting down a library after a driver reset may fault too.
     inner_ = {};
@@ -157,10 +164,15 @@ bool GuardedGpu::Init(std::string* why) {
             return false;
         }
     }
-    // The outer control: the same callbacks the inner one has now, each
-    // forwarding to whatever the inner one is at the time of the call. After
-    // a recover the card could in theory report less than before; a callback
-    // that is gone then answers with its failure value.
+    Wire();
+    return true;
+}
+
+// The outer control: the same callbacks the inner one has now, each
+// forwarding to whatever the inner one is at the time of the call. After a
+// recover the card could in theory report less than before; a callback that
+// is gone then answers with its failure value.
+void GuardedGpu::Wire() {
     const GpuControl& in = inner_;
     outer_.fan_min_pct = in.fan_min_pct;
     outer_.temp_target_c = in.temp_target_c;
@@ -185,10 +197,13 @@ bool GuardedGpu::Init(std::string* why) {
                 return inner_.power_limit_range_pct ? inner_.power_limit_range_pct() : std::pair<int, int>{0, 0};
             });
         };
-    if (in.reset_to_stock)
-        outer_.reset_to_stock = [this] {
-            return Call(false, [this] { return inner_.reset_to_stock && inner_.reset_to_stock(); });
+    if (in.reset_to_stock) {
+        outer_.reset_to_stock = [this] { return ResetToStock(); };
+        outer_.stock_failure = [this] {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            return stock_failure_;
         };
+    }
     if (in.read_applied)
         outer_.read_applied = [this] {
             return Call(std::optional<AppliedState>(), [this] {
@@ -229,7 +244,30 @@ bool GuardedGpu::Init(std::string* why) {
             return Call(false, [&] { return inner_.write_vf_offsets && inner_.write_vf_offsets(offsets); });
         };
     outer_.recover = [this] { return Recover(); };
-    return true;
+}
+
+// reset_to_stock through the outer control. Like Call, but the reason of a
+// failure is kept for stock_failure: the inner control's own, or that the
+// call was not delivered at all, which the inner one cannot say.
+bool GuardedGpu::ResetToStock() {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (!live_) {
+        stock_failure_ = "there is no connection to the NVIDIA driver";
+        return false;
+    }
+    bool ok = false;
+    std::string why;
+    if (!guarded_driver([&] {
+            ok = inner_.reset_to_stock && inner_.reset_to_stock();
+            if (!ok && inner_.stock_failure) why = inner_.stock_failure();
+        })) {
+        live_ = false;
+        inner_ = {};   // as in Call: the faulted libraries are not called again
+        stock_failure_ = "a call into the NVIDIA driver faulted";
+        return false;
+    }
+    stock_failure_ = ok ? std::string() : why;
+    return ok;
 }
 
 // set_fan_auto through the outer control. Like Call, but a hand-back that did
@@ -273,6 +311,7 @@ bool GuardedGpu::Recover() {
     {
         const std::lock_guard<std::mutex> lock(mutex_);
         Disconnect();
+        if (stand_in_) return false;
     }
     std::string why;   // of the last attempt
     for (int attempt = 0; attempt < kRecoverAttempts; ++attempt) {

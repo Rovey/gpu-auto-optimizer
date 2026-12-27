@@ -799,8 +799,9 @@ void act_revert() {
     if (!g.nvml_ok || !g.nvapi_ok) { note("The NVIDIA driver is not available right now.", true); return; }
     const bool ok = g.gpu.reset_to_stock && g.gpu.reset_to_stock();
     g.watch = false;   // stock by choice: the watchdog must not undo it
+    const std::string why = ok || !g.gpu.stock_failure ? std::string() : g.gpu.stock_failure();
     note(ok ? "Back at stock. The saved tune is not re-applied until you apply it again."
-            : "Setting the card back to stock FAILED; restart the PC.",
+            : "Setting the card back to stock FAILED; restart the PC." + (why.empty() ? std::string() : " What failed: " + why),
          !ok);
     refresh_status(false);
 }

@@ -135,6 +135,17 @@ TEST_CASE("a stale connection at the start is reconnected before the first reset
     check_journal_rules(run);
 }
 
+TEST_CASE("a start that cannot reset to stock gives the reason the card's control has for it") {
+    Run stuck;
+    stuck.card.reset_fails_from = 0;
+    GpuControl gpu = stuck.card.gpu();
+    gpu.stock_failure = [] { return std::string("core offset: write refused, NVAPI error -104 (not supported)"); };
+    const auto r = stuck.go(Preset::BestOfMyGpu, gpu);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == "could not reset to stock: core offset: write refused, NVAPI error -104 (not supported)");
+    CHECK(stuck.card.probes == 0);
+}
+
 TEST_CASE("a start that cannot reset to stock even after a reconnect says so") {
     Run dead;   // the reconnect fails
     dead.card.with_recover = true;

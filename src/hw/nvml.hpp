@@ -7,11 +7,16 @@
 
 namespace gao {
 
+// An NVML status for a message: its number, and what it means for the ones a
+// refused write answers with, "NVML error 3 (not supported)".
+std::string nvml_status_text(int status);
+
 class Nvml {
 public:
     bool Init();
-    // For tests: these entry points in place of nvml.dll. The session and
-    // Read work with them; nothing else of the object does.
+    // For tests: these entry points in place of nvml.dll. The session, Read,
+    // the temperature target and the power limit work with them; nothing else
+    // of the object does.
     struct Fake {
         int (*init)() = nullptr;
         int (*shutdown)() = nullptr;
@@ -22,6 +27,9 @@ public:
         int (*temperature)(void*, int, unsigned*) = nullptr;
         unsigned refresh_wait_ms = 2000;   // between a card that is gone and the new session
         int (*temp_threshold)(void*, int, unsigned*) = nullptr;
+        int (*power_default)(void*, unsigned*) = nullptr;                // the default limit, mW
+        int (*power_constraints)(void*, unsigned*, unsigned*) = nullptr; // the lowest and highest limit, mW
+        int (*power_set)(void*, unsigned) = nullptr;
     };
     bool Init(const Fake& fake);
     bool Init(int (*init)(), int (*shutdown)()) { return Init(Fake{init, shutdown}); }

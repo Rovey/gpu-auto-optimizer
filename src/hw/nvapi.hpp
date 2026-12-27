@@ -16,6 +16,10 @@ namespace gao {
 // limit. Pure: no driver call.
 std::optional<int> parse_thermal_policy_default(const unsigned char* info, std::size_t size);
 
+// An NVAPI status for a message: its number, and what it means for the ones a
+// refused write answers with, "NVAPI error -104 (not supported)".
+std::string nvapi_status_text(int status);
+
 // Clock offsets through NVAPI's PState20 V2 buffer. Every setter verifies by
 // reading the buffer back: NVAPI returns success for changes it does not
 // apply, so a caller that trusted the return code alone could report an
