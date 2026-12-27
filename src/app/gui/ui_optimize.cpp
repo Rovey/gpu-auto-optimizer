@@ -291,8 +291,8 @@ void run_screen(UiState& s, const OptimizeWorker::Snapshot& run, const UiActions
                            "depend on that program's speed, not on the app's fan curve.");
             ImGui::Spacing();
         } else if (fans.tool_running) {
-            wrapped(kWarn, "FanControl is running and may hold the fans, so this run's numbers can depend on its curve. Close it "
-                           "for a result on the app's fan curve.");
+            wrapped(kWarn, "FanControl was running when this run began and may hold the fans, so this run's numbers can depend on "
+                           "its curve. Close it before a run for a result on the app's fan curve.");
             ImGui::Spacing();
         }
     }

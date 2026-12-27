@@ -71,6 +71,15 @@ TEST_CASE("the window reads from the run's log who holds the fans (F-T4-1, F-T4-
     CHECK(f.other_holds);   // the last word counts, with or without a time stamp
 }
 
+TEST_CASE("the run's own fan tune, or a write of its curve that failed, ends another program's hold in the window") {
+    // All in one next to FanControl: it held the fans in steps 1 to 3; in step 4 the run sets them itself.
+    const std::string tune = std::string("  ") + kFanTuneStartLine + "70 C under this load, from 60 %";
+    CHECK_FALSE(run_fans({kFansForeignLine, tune}).other_holds);
+    CHECK(run_fans({kFansForeignLine, tune, kFansForeignLine}).other_holds);   // taken again in the final test
+    // Handed back in the middle of a driver reset: the curve's own write failed, and the driver has them.
+    CHECK_FALSE(run_fans({kFansForeignLine, kFansFailedLine}).other_holds);
+}
+
 TEST_CASE("gao --status names who most likely set a manual fan speed (status consistency)") {
     CHECK(fan_status_text(FanReading{false, 30, 0}, {"FanControl.exe"}) == "driver control");
     CHECK(fan_status_text(FanReading{true, 56, 56}, {"explorer.exe", "FanControl.exe", "GpuAutoOptimizer.exe"}) ==

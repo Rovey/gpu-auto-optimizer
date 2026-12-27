@@ -203,7 +203,10 @@ RunFans run_fans(const std::vector<std::string>& log) {
     for (const std::string& line : log) {
         if (line.find("fans: FanControl is running") != std::string::npos) out.tool_running = true;
         if (line.find(kFansForeignLine) != std::string::npos) out.other_holds = true;
-        if (line.find(kFansHandedBackLine) != std::string::npos) out.other_holds = false;
+        // Handed back, a write of the curve that failed (the driver has them),
+        // or the fan tune, which sets them itself whoever had them.
+        for (const char* ends : {kFansHandedBackLine, kFansFailedLine, kFanTuneStartLine})
+            if (line.find(ends) != std::string::npos) out.other_holds = false;
     }
     return out;
 }

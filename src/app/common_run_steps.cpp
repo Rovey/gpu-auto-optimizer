@@ -205,10 +205,12 @@ Telemetry read_with_fans(const GpuControl& gpu, FanDriver& fans, const OptimizeH
     const Telemetry t = gpu.read();
     const FanMode before = fans.state().mode;
     const FanState now = fans.tick(t.temp_c, t.power_w, std::chrono::steady_clock::now(), t.power_limit_w);
-    if (now.mode != before && now.mode == FanMode::Failed && hooks.log) hooks.log("fans: a write did not verify; the driver has them again");
+    if (now.mode != before && now.mode == FanMode::Failed && hooks.log) hooks.log(kFansFailedLine);
     if (now.mode != before && now.mode == FanMode::Foreign && hooks.log) hooks.log(kFansForeignLine);
     if (before == FanMode::Failed && now.mode == FanMode::Curve && hooks.log) hooks.log("fans: back on the run's curve after the reconnect");
-    if (before == FanMode::Foreign && now.mode != FanMode::Foreign && hooks.log) hooks.log(kFansHandedBackLine);
+    // Not when taking them back failed: the driver has them then, and the line above said so.
+    const bool handed_back = before == FanMode::Foreign && now.mode != FanMode::Foreign && now.mode != FanMode::Failed;
+    if (handed_back && hooks.log) hooks.log(kFansHandedBackLine);
     return t;
 }
 

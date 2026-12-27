@@ -231,10 +231,19 @@ std::string fan_tool_warning(const std::vector<std::string>& running);
 // them back to the driver (the run's curve then has them again).
 inline constexpr const char* kFansForeignLine = "fans: another program set them; leaving them alone";
 inline constexpr const char* kFansHandedBackLine = "fans: another program handed them back; the run's curve has them again";
+// A write of the run's curve that did not verify: the driver has the fans from there.
+inline constexpr const char* kFansFailedLine = "fans: a write did not verify; the driver has them again";
+// How tune_fan begins its first line: from there the run sets the fans itself, whoever had them.
+inline constexpr const char* kFanTuneStartLine = "fan tune: the lowest fan speed that keeps the card at ";
 // What a run's log says about the fans so far, for the window (F-T4-1, F-T4-2).
 struct RunFans {
     bool tool_running = false;   // the run started with FanControl running (fan_tool_warning)
-    bool other_holds = false;    // another program holds them now: the last word on it was kFansForeignLine
+    // Another program holds them now: the last word on it was kFansForeignLine.
+    // Each fan curve of a run says so again when it finds them held. One that
+    // ends while they are held leaves the word standing: fans handed back in
+    // the seconds before the next curve starts are taken without a line, and
+    // the window goes on saying that the other program has them.
+    bool other_holds = false;
 };
 RunFans run_fans(const std::vector<std::string>& log);
 // The `fans:` value of `gao --status`, given the programs that run: who most

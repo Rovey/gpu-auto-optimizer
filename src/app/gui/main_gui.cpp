@@ -1156,7 +1156,8 @@ void on_telemetry() {
                    true, true);
         if (g.ui.fan_state.mode != before && g.ui.fan_state.mode == gao::FanMode::Foreign)
             notify("Another program (Afterburner, NVIDIA App...) set the fan speed. Leaving the fans alone.");
-        if (before == gao::FanMode::Foreign && g.ui.fan_state.mode != gao::FanMode::Foreign)
+        if (before == gao::FanMode::Foreign && g.ui.fan_state.mode != gao::FanMode::Foreign &&
+            g.ui.fan_state.mode != gao::FanMode::Failed)   // failed: the notification above said who has them
             note("The other program handed the fans back to the driver: the app's curve has them again.");
     }
     if (g.gpu.read_applied) g.ui.applied = g.gpu.read_applied();

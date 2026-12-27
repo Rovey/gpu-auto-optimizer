@@ -123,9 +123,8 @@ void tuning_card(UiState& s, const UiActions& act) {
                     row("Temperature, average", stock_to_tune(m->stock.avg_temp_c, m->tuned.avg_temp_c, " \xC2\xB0""C", false));
                     row("Fans, average", stock_to_tune(m->stock.avg_fan_pct, m->tuned.avg_fan_pct, " %", false));
                     row("Peak temperature", stock_to_tune(m->stock.peak_temp_c, m->tuned.peak_temp_c, " \xC2\xB0""C", false));
-                    row("", "(averages of the last half of five minutes each, both with the fans on the app's curve; the peak of the "
-                            "whole run)",
-                        kDim);
+                    // Not "both with the fans on the app's curve": the profile does not say who had them (F-T4-3).
+                    row("", "(averages of the last half of five minutes each; the peak of the whole run)", kDim);
                 } else {
                     row("Fans under load", stock_to_tune(m->stock.fan_pct, m->tuned.fan_pct, " %", false));
                     row("Peak temperature", stock_to_tune(m->stock.peak_temp_c, m->tuned.peak_temp_c, " \xC2\xB0""C", false));

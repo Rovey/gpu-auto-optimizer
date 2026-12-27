@@ -1,7 +1,9 @@
 #include "doctest/doctest.h"
 
 #include "app/common.hpp"
+#include "app/common_internal.hpp"
 #include "core/boot.hpp"
+#include "core/search.hpp"
 #include "core/step_down.hpp"
 #include <string>
 #include <vector>
@@ -382,6 +384,63 @@ TEST_CASE("an undervolt judged while another program had the fans does not say t
     CHECK_FALSE(has_line(lines, "both with the fans on the app's curve"));
     CHECK(has_line(lines, "  not with the fans on the app's curve (another program or the driver had them); the result was judged on "
                           "the averages"));
+}
+
+namespace {
+// A card whose fans another program holds at 56 % until `manual` is cleared; the run's own writes can be made to fail.
+struct HeldFans {
+    bool manual = true;
+    bool writes_fail = false;
+    std::vector<std::string> log;
+    gao::GpuControl gpu() {
+        gao::GpuControl g;
+        g.read = [] {
+            gao::Telemetry t;
+            t.temp_c = 60;
+            t.power_w = 150;
+            t.ok = true;
+            return t;
+        };
+        g.read_fan = [this] { return std::optional<gao::FanReading>(gao::FanReading{manual, 56, 56}); };
+        g.set_fan_pct = [this](int) { return !writes_fail; };
+        g.set_fan_auto = [this] { manual = false; return true; };
+        return g;
+    }
+    gao::app::OptimizeHooks hooks() {
+        gao::app::OptimizeHooks h;
+        h.log = [this](const std::string& line) { log.push_back(line); };
+        return h;
+    }
+};
+}
+
+TEST_CASE("a run says in its log when another program holds the fans, and when it hands them back") {
+    HeldFans card;
+    const gao::GpuControl gpu = card.gpu();
+    const gao::app::OptimizeHooks hooks = card.hooks();
+    gao::FanDriver fans(gpu, gao::fan_preset_curve(gao::FanPreset::Normal), 75);
+    gao::app::read_with_fans(gpu, fans, hooks);
+    gao::app::read_with_fans(gpu, fans, hooks);   // still held: said once
+    CHECK(card.log == std::vector<std::string>{gao::kFansForeignLine});
+    CHECK(gao::run_fans(card.log).other_holds);
+    card.manual = false;   // FanControl closed
+    gao::app::read_with_fans(gpu, fans, hooks);
+    CHECK(card.log == std::vector<std::string>{gao::kFansForeignLine, gao::kFansHandedBackLine});
+    CHECK_FALSE(gao::run_fans(card.log).other_holds);
+}
+
+TEST_CASE("fans handed back while the run's own write fails are the driver's: the log does not say the curve has them") {
+    HeldFans card;
+    const gao::GpuControl gpu = card.gpu();
+    const gao::app::OptimizeHooks hooks = card.hooks();
+    gao::FanDriver fans(gpu, gao::fan_preset_curve(gao::FanPreset::Normal), 75);
+    gao::app::read_with_fans(gpu, fans, hooks);
+    card.manual = false;        // a driver reset takes the fans from the other program...
+    card.writes_fail = true;    // ...and the run's write right after it does not verify
+    gao::app::read_with_fans(gpu, fans, hooks);
+    CHECK(fans.state().mode == gao::FanMode::Failed);
+    CHECK(card.log == std::vector<std::string>{gao::kFansForeignLine, gao::kFansFailedLine});
+    CHECK_FALSE(gao::run_fans(card.log).other_holds);   // the window stops saying another program holds them
 }
 
 TEST_CASE("the saved comparison of a judged undervolt keeps the averages it was judged on, and survives the profile file") {
